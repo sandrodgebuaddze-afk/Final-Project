@@ -1,22 +1,17 @@
-﻿using Final_Project.Enums;
+﻿using System.Text.Json;
+using Final_Project.Enums;
 using Final_Project.Exceptions;
 using Spectre.Console;
-using System;
-using System.Collections.Generic;
-using System.IO;
 
 namespace Final_Project.Models
 {
     public class PlantManager
     {
         private List<PlantComponent> _components = new List<PlantComponent>();
-
-        private readonly string logPath = "log.txt";
+        private readonly string logPath = "log.json";
 
         public string[] Notes { get; set; } = Array.Empty<string>();
-
         public bool IsPlantShutDown { get; private set; } = false;
-
         public string ShutdownReason { get; private set; } = string.Empty;
 
         public void AddComponent(PlantComponent component)
@@ -29,6 +24,7 @@ namespace Final_Project.Models
             _components.Add(component);
             Console.WriteLine($"Added component {component.Name} as {component.Id}.");
             CheckSafetyStatus();
+            UpdateSavedLog();
         }
 
         public void RemoveComponent(string id)
@@ -41,6 +37,7 @@ namespace Final_Project.Models
             PlantComponent comp = SearchComponentById(id);
             _components.Remove(comp);
             Console.WriteLine($"Removed component {comp.Name} ({comp.Id}).");
+            UpdateSavedLog();
         }
 
         public void DisplayAllComponents()
@@ -55,27 +52,22 @@ namespace Final_Project.Models
                 .Border(TableBorder.Rounded)
                 .AddColumn("ID")
                 .AddColumn("Name")
+                .AddColumn("Type")
                 .AddColumn("Status")
                 .AddColumn("Details");
 
             foreach (var comp in _components)
             {
-                string statusText;
-                if (comp.Status == ComponentStatus.Shutdown)
-                {
-                    statusText = "[red]Shutdown[/]";
-                }
-                else
-                {
-                    statusText = $"[green]{comp.Status}[/]";
-                }
+                string statusText = comp.Status == ComponentStatus.Shutdown
+                    ? "[red]Shutdown[/]"
+                    : $"[green]{comp.Status}[/]";
 
-                table.AddRow(comp.Id, comp.Name, statusText, comp.GetDetails());
+                table.AddRow(comp.Id, comp.Name, comp.GetType().Name, statusText, comp.GetDetails());
             }
 
             AnsiConsole.Write(table);
 
-            List<ReactorCore> reactors = _components.OfType<ReactorCore>().ToList();
+            var reactors = _components.OfType<ReactorCore>().ToList();
             if (reactors.Count > 0)
             {
                 var chart = new BarChart()
@@ -85,19 +77,8 @@ namespace Final_Project.Models
 
                 foreach (var reactor in reactors)
                 {
-                    Color barColor;
-                    if (reactor.PowerLevel >= 8)
-                    {
-                        barColor = Color.Red;
-                    }
-                    else if (reactor.PowerLevel >= 5)
-                    {
-                        barColor = Color.Yellow;
-                    }
-                    else
-                    {
-                        barColor = Color.Green;
-                    }
+                    Color barColor = reactor.PowerLevel >= 8 ? Color.Red :
+                                     reactor.PowerLevel >= 5 ? Color.Yellow : Color.Green;
 
                     chart.AddItem(reactor.Name, reactor.PowerLevel, barColor);
                 }
@@ -108,11 +89,10 @@ namespace Final_Project.Models
 
             if (Notes.Length > 0)
             {
-                Console.WriteLine();
-                Console.WriteLine("Notes:");
+                AnsiConsole.MarkupLine("\n[bold]Notes:[/]");
                 foreach (string note in Notes)
                 {
-                    Console.WriteLine($"Note: {note}");
+                    AnsiConsole.MarkupLine($"• {note}");
                 }
             }
         }
@@ -121,7 +101,7 @@ namespace Final_Project.Models
         {
             foreach (var comp in _components)
             {
-                if (comp.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(comp.Id, id, StringComparison.OrdinalIgnoreCase))
                 {
                     return comp;
                 }
@@ -159,37 +139,45 @@ namespace Final_Project.Models
             Console.WriteLine($"Reason: {reason}");
         }
 
+        private void WriteJson()
+        {
+            var report = new
+            {
+                Timestamp = DateTime.Now.ToString(),
+                Status = IsPlantShutDown ? "SHUT DOWN" : "OPERATIONAL",
+                ShutdownCause = IsPlantShutDown ? ShutdownReason : null,
+                Components = _components.Select(c => new
+                {
+                    c.Id,
+                    c.Name,
+                    Type = c.GetType().Name,
+                    Status = c.Status.ToString(),
+                    Details = c.GetDetails()
+                }).ToList(),
+                Notes = Notes.ToList()
+            };
+
+            string json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
+            using (StreamWriter writer = new StreamWriter(logPath, append: false))
+            {
+                writer.WriteLine(json);
+            }
+        }
+
+        private void UpdateSavedLog()
+        {
+            if (File.Exists(logPath))
+            {
+                WriteJson();
+                Console.WriteLine("Log file updated.");
+            }
+        }
+
         public void CreateLogFile()
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(logPath, append: false))
-                {
-                    string plantStatus;
-                    if (IsPlantShutDown)
-                    {
-                        plantStatus = "SHUT DOWN";
-                    }
-                    else
-                    {
-                        plantStatus = "OPERATIONAL";
-                    }
-
-                    writer.WriteLine($"Plant Log Report - Generated: {DateTime.Now}");
-                    writer.WriteLine($"Status: {plantStatus}");
-                    if (IsPlantShutDown)
-                    {
-                        writer.WriteLine($"Shutdown Cause: {ShutdownReason}");
-                    }
-                    foreach (var comp in _components)
-                    {
-                        writer.WriteLine(comp.GetDetails());
-                    }
-                    foreach (string note in Notes)
-                    {
-                        writer.WriteLine($"Note: {note}");
-                    }
-                }
+                WriteJson();
                 Console.WriteLine("Log file saved successfully.");
             }
             catch (Exception ex)
@@ -208,14 +196,8 @@ namespace Final_Project.Models
 
             try
             {
-                string entry = $"[{DateTime.Now}] Note: {note}";
-
-                using (StreamWriter writer = new StreamWriter(logPath, append: true))
-                {
-                    writer.WriteLine($"Note: {entry}");
-                }
-
-                Notes = Notes.Append(entry).ToArray();
+                Notes = Notes.Append($"[{DateTime.Now}] Note: {note}").ToArray();
+                WriteJson();
                 Console.WriteLine("Note appended to log file.");
             }
             catch (Exception ex)

@@ -9,7 +9,6 @@ namespace Final_Project
         static void Main()
         {
             string usersPath = "users.txt";
-
             AnsiConsole.Write(
                 new FigletText("NUCLEAR FISSION POWER PLANT")
                     .Centered()
@@ -19,15 +18,14 @@ namespace Final_Project
             {
                 List<User> defaultUsers = new List<User>()
                 {
-                    new User(1, "Giorgi Beridze", "giorgi@gmail.com", "Giorgi123"),
-                    new User(2, "Nika Kapanadze", "nika@gmail.com", "Nika12345"),
-                    new User(3, "Ana Maisuradze", "ana@gmail.com", "Ana12345")
+                    new User(1, "Giorgi Beridze", "giorgi@gmail.com", "Giorgi123", "Admin"),
+                    new User(2, "Nika Kapanadze", "nika@gmail.com", "Nika12345", "Viewer"),
+                    new User(3, "Ana Maisuradze", "ana@gmail.com", "Ana12345", "Viewer")
                 };
                 SaveUsers(usersPath, defaultUsers);
             }
 
             List<User> users = LoadUsers(usersPath);
-
             User currentUser = null;
             bool wantToContinue = true;
 
@@ -48,7 +46,7 @@ namespace Final_Project
                         Console.Write("Password: ");
                         string password = Console.ReadLine();
 
-                        currentUser = users.FirstOrDefault(user => user.Email == email && user.Password == password);
+                        currentUser = users.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase) && u.Password == password);
 
                         if (currentUser != null)
                         {
@@ -58,16 +56,8 @@ namespace Final_Project
                         {
                             Console.WriteLine("Wrong email or password.");
                             Console.WriteLine("Try again? (yes/no)");
-                            string userAnswer = Console.ReadLine();
-
-                            if (string.Equals(userAnswer, "yes", StringComparison.OrdinalIgnoreCase))
-                            {
-                                wantToContinue = true;
-                            }
-                            else
-                            {
-                                wantToContinue = false;
-                            }
+                            string answer = Console.ReadLine();
+                            wantToContinue = string.Equals(answer, "yes", StringComparison.OrdinalIgnoreCase);
                         }
                         break;
 
@@ -95,28 +85,23 @@ namespace Final_Project
                 return;
             }
 
-            Console.WriteLine($"Welcome, {currentUser.Fullname}!");
+            bool isAdmin = string.Equals(currentUser.Role, "Admin", StringComparison.OrdinalIgnoreCase);
+            Console.WriteLine($"Welcome {currentUser.Fullname}. Role: {currentUser.Role}");
 
             PlantManager manager = new PlantManager();
             bool running = true;
+
+            string[] menuChoices = isAdmin
+                ? new[] { "Add component", "View all", "Search ID", "Remove component", "Save file", "Add note", "Delete file", "Exit" }
+                : new[] { "View all", "Search ID", "Exit" };
 
             while (running)
             {
                 string choice = AnsiConsole.Prompt(
                     new SelectionPrompt<string>()
-                        .Title("\n[bold yellow]Select an option:[/]")
+                        .Title($"\n[bold yellow]Select an option ({currentUser.Role}):[/]")
                         .PageSize(10)
-                        .AddChoices(new[]
-                        {
-                            "Add component",
-                            "View all",
-                            "Search ID",
-                            "Remove component",
-                            "Save file",
-                            "Add note",
-                            "Delete file",
-                            "Exit"
-                        }));
+                        .AddChoices(menuChoices));
 
                 switch (choice)
                 {
@@ -174,23 +159,29 @@ namespace Final_Project
                 return;
             }
 
-            if (users.Any(u => u.Email.Equals(email, StringComparison.OrdinalIgnoreCase)))
+            if (users.Any(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)))
             {
                 Console.WriteLine("A user with this email already exists.");
                 return;
             }
 
-            int nextId = 1;
-            if (users.Count > 0)
+            Console.WriteLine("1. Admin");
+            Console.WriteLine("2. Viewer");
+            Console.Write("Role: ");
+            string roleChoice = Console.ReadLine();
+
+            string role = roleChoice == "1" ? "Admin" : roleChoice == "2" ? "Viewer" : null;
+            if (role == null)
             {
-                nextId = users.Max(u => u.Id) + 1;
+                Console.WriteLine("Invalid role choice.");
+                return;
             }
 
-            User newUser = new User(nextId, fullName, email, password);
-            users.Add(newUser);
+            int nextId = users.Count > 0 ? users.Max(u => u.Id) + 1 : 1;
+            users.Add(new User(nextId, fullName, email, password, role));
             SaveUsers(usersPath, users);
 
-            Console.WriteLine("Registration successful! You can now log in.");
+            Console.WriteLine($"Registration successful as {role}. You can now log in.");
         }
 
         private static void RenewPassword(string usersPath, List<User> users)
@@ -200,7 +191,7 @@ namespace Final_Project
             Console.Write("Enter current Password: ");
             string currentPassword = Console.ReadLine();
 
-            User user = users.FirstOrDefault(u => u.Email.Equals(email, StringComparison.OrdinalIgnoreCase) && u.Password == currentPassword);
+            User user = users.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase) && u.Password == currentPassword);
 
             if (user == null)
             {
@@ -211,22 +202,14 @@ namespace Final_Project
             Console.Write("Enter new Password: ");
             string newPassword = Console.ReadLine();
 
-            if (string.IsNullOrEmpty(newPassword) || newPassword.Length < 8)
+            if (!user.ChangePassword(newPassword))
             {
-                Console.WriteLine("New password must be at least 8 characters long.");
+                Console.WriteLine("New password must be at least 8 characters long and different from the old password.");
                 return;
             }
 
-            if (newPassword == currentPassword)
-            {
-                Console.WriteLine("New password must be different from the old password.");
-                return;
-            }
-
-            user.Password = newPassword;
             SaveUsers(usersPath, users);
-
-            Console.WriteLine("Password renewed successfully!");
+            Console.WriteLine("Password renewed successfully.");
         }
 
         private static List<User> LoadUsers(string path)
@@ -239,7 +222,8 @@ namespace Final_Project
                 {
                     string[] parts = line.Split("|");
                     int.TryParse(parts[0], out int id);
-                    users.Add(new User(id, parts[1], parts[2], parts[3]));
+                    string role = parts.Length >= 5 ? parts[4] : "Viewer";
+                    users.Add(new User(id, parts[1], parts[2], parts[3], role));
                 }
             }
             return users;
@@ -321,18 +305,16 @@ namespace Final_Project
                 Console.WriteLine("Invalid type choice.");
             }
         }
-
         private static void SearchComponent(PlantManager manager)
         {
-            Console.Write("Component ID (in order of creation, starting from COMP-1): ");
+            Console.Write("Component ID (in order of creation starting from COMP-1): ");
             string id = Console.ReadLine();
             PlantComponent item = manager.SearchComponentById(id);
             Console.WriteLine(item.GetDetails());
         }
-
         private static void RemoveComponent(PlantManager manager)
         {
-            Console.Write("Component ID to remove (in order of creation, starting from COMP-1): ");
+            Console.Write("Component ID to remove (in order of creation starting from COMP-1): ");
             string id = Console.ReadLine();
             manager.RemoveComponent(id);
         }
