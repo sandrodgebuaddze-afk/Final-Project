@@ -14,6 +14,13 @@ namespace Final_Project.Models
         public bool IsPlantShutDown { get; private set; } = false;
         public string ShutdownReason { get; private set; } = string.Empty;
 
+        public PlantManager()
+        {
+            _components.Add(new ReactorCore("Componenterrrrrrrrrrrrr1", 220, 7));
+            _components.Add(new RadiationMonitor("Componenterrrrr2", 0.0000000001));
+            _components.Add(new CoolingSystem("Componenterrrrrrrrrr3", 150));
+        }
+
         public void AddComponent(PlantComponent component)
         {
             if (IsPlantShutDown)

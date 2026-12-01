@@ -86,7 +86,7 @@ namespace Final_Project
             }
 
             bool isAdmin = string.Equals(currentUser.Role, "Admin", StringComparison.OrdinalIgnoreCase);
-            Console.WriteLine($"Welcome {currentUser.Fullname}. Role: {currentUser.Role}");
+            Console.WriteLine($"Welcome {currentUser.Fullname}");
 
             PlantManager manager = new PlantManager();
             bool running = true;
